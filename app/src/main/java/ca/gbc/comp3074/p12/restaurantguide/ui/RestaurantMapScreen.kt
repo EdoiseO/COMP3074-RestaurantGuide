@@ -2,6 +2,11 @@ package ca.gbc.comp3074.p12.restaurantguide.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.location.Geocoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -59,9 +64,23 @@ import ca.gbc.comp3074.p12.restaurantguide.data.Restaurant
 fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
     val context = LocalContext.current
     val selectedMap = restaurant.fullMapRes ?: restaurant.mapRes
-    val showTestMap = BuildConfig.MAPS_CONFIGURED &&
-        restaurant.name == "Two Brothers Shawarma" &&
-        restaurant.address == "2324 Lake Shore Blvd W, Etobicoke, ON M8V 1B6"
+    var resolvedLocation by remember(restaurant.address) { mutableStateOf<LatLng?>(null) }
+    var lookupFinished by remember(restaurant.address) { mutableStateOf(false) }
+    LaunchedEffect(restaurant.address) {
+        if (BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank()) {
+            resolvedLocation = withContext(Dispatchers.IO) {
+                try {
+                    if (!Geocoder.isPresent()) null else {
+                        @Suppress("DEPRECATION")
+                        Geocoder(context).getFromLocationName(restaurant.address, 1)
+                            ?.firstOrNull()?.let { LatLng(it.latitude, it.longitude) }
+                    }
+                } catch (_: Exception) { null }
+            }
+        }
+        lookupFinished = true
+    }
+    val location = resolvedLocation
     var directionsUnavailable by rememberSaveable(restaurant.id) { mutableStateOf(false) }
     BackHandler(onBack = onBack)
 
@@ -84,8 +103,7 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                 Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp)
                     .padding(top = 8.dp, bottom = 12.dp)
                     .clip(RoundedCornerShape(24.dp)).background(Color(0xFFF1F2EF))) {
-                    if (showTestMap) {
-                        val location = LatLng(43.6172762, -79.4877795)
+                    if (location != null) {
                         val camera = rememberCameraPositionState {
                             position = CameraPosition.fromLatLngZoom(location, 16f)
                         }
@@ -98,6 +116,11 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                             Modifier.fillMaxSize().testTag("full-map-preview"),
                             showPreviewLabel = false,
                         )
+                        if (lookupFinished && BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank()) {
+                            Text("Could not find this address. Check it and try again.",
+                                Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Color.White)
+                                    .padding(8.dp), color = Color(0xFF49454F))
+                        }
                         Surface(Modifier.align(Alignment.TopEnd).padding(12.dp),
                             shape = RoundedCornerShape(12.dp), color = Color.White,
                             border = BorderStroke(1.dp, Color(0xFFE7E0EC))) {
