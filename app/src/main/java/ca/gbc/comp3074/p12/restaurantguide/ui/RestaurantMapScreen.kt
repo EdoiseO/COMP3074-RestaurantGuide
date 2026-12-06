@@ -9,7 +9,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.location.Geocoder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.activity.compose.BackHandler
@@ -73,16 +74,18 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
     val selectedMap = restaurant.fullMapRes ?: restaurant.mapRes
     var resolvedLocation by remember(restaurant.address) { mutableStateOf<LatLng?>(null) }
     var lookupFinished by remember(restaurant.address) { mutableStateOf(false) }
-    LaunchedEffect(restaurant.address) {
+    var lookupAttempt by remember(restaurant.address) { mutableStateOf(0) }
+    LaunchedEffect(restaurant.address, lookupAttempt) {
+        lookupFinished = false
         if (BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank()) {
-            resolvedLocation = withContext(Dispatchers.IO) {
+            resolvedLocation = runInterruptible(Dispatchers.IO) {
                 try {
                     if (!Geocoder.isPresent()) null else {
                         @Suppress("DEPRECATION")
                         Geocoder(context).getFromLocationName(restaurant.address, 1)
                             ?.firstOrNull()?.let { LatLng(it.latitude, it.longitude) }
                     }
-                } catch (_: Exception) { null }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             }
         }
         lookupFinished = true
@@ -133,11 +136,6 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                             Modifier.fillMaxSize().testTag("full-map-preview"),
                             showPreviewLabel = false,
                         )
-                        if (lookupFinished && BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank()) {
-                            Text("Could not find this address. Check it and try again.",
-                                Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Color.White)
-                                    .padding(8.dp), color = Color(0xFF49454F))
-                        }
                         Surface(Modifier.align(Alignment.TopEnd).padding(12.dp),
                             shape = RoundedCornerShape(12.dp), color = Color.White,
                             border = BorderStroke(1.dp, Color(0xFFE7E0EC))) {
@@ -156,7 +154,7 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                             Text(restaurant.name, Modifier.testTag("map-name").semantics { heading() },
                                 fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
                                 color = Color(0xFF4F378A))
-                            if (selectedMap == null) {
+                            if (selectedMap == null && location == null) {
                                 Text(stringResource(R.string.details_map_illustrative_note),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,11 +163,17 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                                 Modifier.testTag("map-address"), style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF49454F))
                         }
+                        if (BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank() && location == null) {
+                            Text(stringResource(if (lookupFinished) R.string.map_lookup_unavailable else R.string.map_lookup_loading),
+                                Modifier.testTag("map-lookup-status"), style = MaterialTheme.typography.bodySmall)
+                            if (lookupFinished) TextButton(onClick = { lookupAttempt++ },
+                                modifier = Modifier.testTag("map-lookup-retry")) { Text(stringResource(R.string.map_lookup_retry)) }
+                        }
                         if (location != null && !locationAllowed) {
                             TextButton(onClick = { requestLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
-                                Text("Show my location")
+                                Text(stringResource(R.string.map_show_location))
                             }
-                            if (locationDenied) Text("Location permission was not granted.",
+                            if (locationDenied) Text(stringResource(R.string.map_permission_denied),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         Button(onClick = {

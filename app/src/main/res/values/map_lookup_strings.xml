@@ -1,0 +1,7 @@
+<resources>
+    <string name="map_lookup_loading">Finding the address…</string>
+    <string name="map_lookup_unavailable">Could not locate this address. Check your connection and address, then retry.</string>
+    <string name="map_lookup_retry">Retry</string>
+    <string name="map_show_location">Show my location</string>
+    <string name="map_permission_denied">Location permission was not granted.</string>
+</resources>
