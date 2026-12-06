@@ -1,5 +1,10 @@
 package ca.gbc.comp3074.p12.restaurantguide.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.location.Geocoder
@@ -51,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.rememberUpdatedMarkerState
@@ -81,6 +88,14 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
         lookupFinished = true
     }
     val location = resolvedLocation
+    var locationAllowed by remember { mutableStateOf(
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    ) }
+    var locationDenied by remember { mutableStateOf(false) }
+    val requestLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        locationAllowed = granted
+        locationDenied = !granted
+    }
     var directionsUnavailable by rememberSaveable(restaurant.id) { mutableStateOf(false) }
     BackHandler(onBack = onBack)
 
@@ -107,7 +122,9 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                         val camera = rememberCameraPositionState {
                             position = CameraPosition.fromLatLngZoom(location, 16f)
                         }
-                        GoogleMap(modifier = Modifier.fillMaxSize().testTag("full-map-live"), cameraPositionState = camera) {
+                        GoogleMap(modifier = Modifier.fillMaxSize().testTag("full-map-live"), cameraPositionState = camera,
+                            properties = MapProperties(isMyLocationEnabled = locationAllowed),
+                            uiSettings = MapUiSettings(myLocationButtonEnabled = locationAllowed)) {
                             Marker(state = rememberUpdatedMarkerState(position = location), title = restaurant.name)
                         }
                     } else {
@@ -147,6 +164,13 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                             Text(restaurant.address.ifBlank { stringResource(R.string.details_map_missing_address) },
                                 Modifier.testTag("map-address"), style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF49454F))
+                        }
+                        if (location != null && !locationAllowed) {
+                            TextButton(onClick = { requestLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
+                                Text("Show my location")
+                            }
+                            if (locationDenied) Text("Location permission was not granted.",
+                                style = MaterialTheme.typography.bodySmall)
                         }
                         Button(onClick = {
                             try {
