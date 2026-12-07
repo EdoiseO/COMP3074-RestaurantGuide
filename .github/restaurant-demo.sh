@@ -18,9 +18,11 @@ finish_capture() {
     adb pull /sdcard/Restaurant-Guide-Android.mp4 qa-output/Restaurant-Guide-Android.mp4
 }
 trap finish_capture EXIT
-run_test RestaurantDemoCaptureTest qa-output/demo-test.txt
+result=0
+run_test RestaurantDemoCaptureTest qa-output/demo-test.txt || result=1
 finish_capture
 trap - EXIT
 ffprobe -v error -show_entries format=duration,size -of json qa-output/Restaurant-Guide-Android.mp4
-run_test RestaurantMapLookupTest qa-output/map-lookup-test.txt
-run_test RestaurantMapFlowTest qa-output/map-flow-test.txt
+run_test RestaurantMapLookupTest qa-output/map-lookup-test.txt || result=1
+run_test RestaurantMapFlowTest qa-output/map-flow-test.txt || result=1
+exit "$result"

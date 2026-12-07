@@ -2,6 +2,7 @@ package ca.gbc.comp3074.p12.restaurantguide.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,11 +31,11 @@ class RestaurantDemoCaptureTest {
         closeSoftKeyboard()
         Thread.sleep(1200)
         compose.onNodeWithTag("add-save").performClick()
+        waitForSavedList()
         compose.onNodeWithText("QA Cafe").assertIsDisplayed()
+        Thread.sleep(1000)
         compose.activityRule.scenario.recreate()
-        compose.waitUntil(10_000) {
-            compose.onAllNodes(hasTestTag("restaurant-card-5")).fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForSavedList()
         compose.onNodeWithTag("restaurant-card-5").performClick()
         compose.onNodeWithText("Sample visit note").performScrollTo().assertIsDisplayed()
         Thread.sleep(1200)
@@ -46,6 +47,18 @@ class RestaurantDemoCaptureTest {
         compose.onNodeWithTag("details-delete").performClick()
         Thread.sleep(1200)
         compose.onNodeWithTag("confirm-delete").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("restaurant-list")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("QA Cafe").assertDoesNotExist()
+        Thread.sleep(1000)
+    }
+
+    private fun waitForSavedList() {
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("restaurant-list")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("restaurant-list").performScrollToNode(hasTestTag("restaurant-card-5"))
+        compose.onNodeWithTag("restaurant-card-5").assertIsDisplayed()
     }
 }
