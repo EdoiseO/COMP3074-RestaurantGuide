@@ -1,3 +1,4 @@
+
 package ca.gbc.comp3074.p12.restaurantguide.ui
 
 import android.content.ActivityNotFoundException
@@ -44,112 +45,207 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.rememberUpdatedMarkerState
-import com.google.maps.android.compose.rememberCameraPositionState
-import ca.gbc.comp3074.p12.restaurantguide.BuildConfig
 import ca.gbc.comp3074.p12.restaurantguide.R
 import ca.gbc.comp3074.p12.restaurantguide.data.Restaurant
 
-/** The selected saved location, with a preview and an external directions handoff. */
+/** Shows the saved map preview and opens Google Maps for the real location and directions. */
 @Composable
 fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
     val context = LocalContext.current
     val selectedMap = restaurant.fullMapRes ?: restaurant.mapRes
-    val showTestMap = BuildConfig.MAPS_CONFIGURED &&
-        restaurant.name == "Two Brothers Shawarma" &&
-        restaurant.address == "2324 Lake Shore Blvd W, Etobicoke, ON M8V 1B6"
-    var directionsUnavailable by rememberSaveable(restaurant.id) { mutableStateOf(false) }
+    var mapsUnavailable by rememberSaveable(restaurant.id) { mutableStateOf(false) }
+
     BackHandler(onBack = onBack)
 
     Scaffold(containerColor = Color.White) { insets ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(insets).testTag("full-map-screen")) {
-            // Only the saved information scrolls. Back and directions remain available
-            // when a long address or a short window leaves less room for the map.
+        BoxWithConstraints(
+            Modifier.fillMaxSize().padding(insets).testTag("full-map-screen")
+        ) {
             val infoMaxHeight = maxOf(48.dp, maxHeight * .22f)
+
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onBack, modifier = Modifier.testTag("map-back")) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("map-back")
+                    ) {
                         Text(stringResource(R.string.destination_back), fontSize = 16.sp)
                     }
-                    Text(stringResource(R.string.details_map_title),
+
+                    Text(
+                        stringResource(R.string.details_map_title),
                         Modifier.padding(start = 8.dp).weight(1f).semantics { heading() },
-                        fontSize = 18.sp, lineHeight = 24.sp,
-                        fontWeight = FontWeight.Medium, color = Color(0xFF4F378A))
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF4F378A)
+                    )
                 }
-                Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp)
-                    .padding(top = 8.dp, bottom = 12.dp)
-                    .clip(RoundedCornerShape(24.dp)).background(Color(0xFFF1F2EF))) {
-                    if (showTestMap) {
-                        val location = LatLng(43.6172762, -79.4877795)
-                        val camera = rememberCameraPositionState {
-                            position = CameraPosition.fromLatLngZoom(location, 16f)
-                        }
-                        GoogleMap(modifier = Modifier.fillMaxSize().testTag("full-map-live"), cameraPositionState = camera) {
-                            Marker(state = rememberUpdatedMarkerState(position = location), title = restaurant.name)
-                        }
-                    } else {
-                        RestaurantMapPreview(
-                            restaurant.copy(mapRes = selectedMap),
-                            Modifier.fillMaxSize().testTag("full-map-preview"),
-                            showPreviewLabel = false,
+
+                Box(
+                    Modifier.fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 8.dp, bottom = 12.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xFFF1F2EF))
+                ) {
+                    RestaurantMapPreview(
+                        restaurant.copy(mapRes = selectedMap),
+                        Modifier.fillMaxSize().testTag("full-map-preview"),
+                        showPreviewLabel = false
+                    )
+
+                    Surface(
+                        Modifier.align(Alignment.TopEnd).padding(12.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, Color(0xFFE7E0EC))
+                    ) {
+                        Text(
+                            stringResource(R.string.details_map_preview_label),
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                .testTag("map-static-label"),
+                            color = Color(0xFF4F378A),
+                            style = MaterialTheme.typography.labelMedium
                         )
-                        Surface(Modifier.align(Alignment.TopEnd).padding(12.dp),
-                            shape = RoundedCornerShape(12.dp), color = Color.White,
-                            border = BorderStroke(1.dp, Color(0xFFE7E0EC))) {
-                            Text(stringResource(R.string.details_map_preview_label),
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp).testTag("map-static-label"),
-                                color = Color(0xFF4F378A), style = MaterialTheme.typography.labelMedium)
-                        }
                     }
                 }
-                Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
-                    shape = RoundedCornerShape(20.dp), color = Color(0xFFF1ECF7)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.fillMaxWidth().heightIn(max = infoMaxHeight)
-                            .verticalScroll(rememberScrollState()).testTag("map-info"),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(restaurant.name, Modifier.testTag("map-name").semantics { heading() },
-                                fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
-                                color = Color(0xFF4F378A))
+
+                Surface(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 16.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFFF1ECF7)
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = infoMaxHeight)
+                                .verticalScroll(rememberScrollState())
+                                .testTag("map-info"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                restaurant.name,
+                                Modifier.testTag("map-name").semantics { heading() },
+                                fontSize = 20.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF4F378A)
+                            )
+
                             if (selectedMap == null) {
-                                Text(stringResource(R.string.details_map_illustrative_note),
+                                Text(
+                                    stringResource(R.string.details_map_illustrative_note),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Text(restaurant.address.ifBlank { stringResource(R.string.details_map_missing_address) },
-                                Modifier.testTag("map-address"), style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF49454F))
+
+                            Text(
+                                restaurant.address.ifBlank {
+                                    stringResource(R.string.details_map_missing_address)
+                                },
+                                Modifier.testTag("map-address"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF49454F)
+                            )
                         }
-                        Button(onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, getDirectionsUri(restaurant)))
-                            } catch (_: ActivityNotFoundException) {
-                                directionsUnavailable = true
-                            }
-                        }, enabled = restaurant.address.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("get-directions"),
-                            shape = RoundedCornerShape(24.dp)) {
-                            Icon(painterResource(R.drawable.ic_map_pin), null, Modifier.size(20.dp))
-                            Text(stringResource(R.string.details_get_directions), Modifier.padding(start = 8.dp))
+
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            getRestaurantMapUri(restaurant)
+                                        )
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    mapsUnavailable = true
+                                }
+                            },
+                            enabled = restaurant.address.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open-google-maps"),
+                            shape = RoundedCornerShape(24.dp)
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_map_pin),
+                                null,
+                                Modifier.size(20.dp)
+                            )
+                            Text(
+                                stringResource(R.string.details_open_google_maps),
+                                Modifier.padding(start = 8.dp)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            getDirectionsUri(restaurant)
+                                        )
+                                    )
+                                } catch (_: ActivityNotFoundException) {
+                                    mapsUnavailable = true
+                                }
+                            },
+                            enabled = restaurant.address.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("get-directions"),
+                            shape = RoundedCornerShape(24.dp)
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_map_pin),
+                                null,
+                                Modifier.size(20.dp)
+                            )
+                            Text(
+                                stringResource(R.string.details_get_directions),
+                                Modifier.padding(start = 8.dp)
+                            )
                         }
                     }
                 }
             }
         }
     }
-    if (directionsUnavailable) {
-        AlertDialog(onDismissRequest = { directionsUnavailable = false },
-            shape = RoundedCornerShape(24.dp), containerColor = Color.White,
-            title = { Text(stringResource(R.string.details_directions_unavailable_title),
-                fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.details_directions_unavailable_message)) },
-            confirmButton = { TextButton(onClick = { directionsUnavailable = false }) {
-                Text(stringResource(R.string.details_got_it))
-            } })
+
+    if (mapsUnavailable) {
+        AlertDialog(
+            onDismissRequest = { mapsUnavailable = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = Color.White,
+            title = {
+                Text(
+                    stringResource(R.string.details_directions_unavailable_title),
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(stringResource(R.string.details_directions_unavailable_message))
+            },
+            confirmButton = {
+                TextButton(onClick = { mapsUnavailable = false }) {
+                    Text(stringResource(R.string.details_got_it))
+                }
+            }
+        )
     }
 }

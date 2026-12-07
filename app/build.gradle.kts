@@ -1,4 +1,3 @@
-import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -18,13 +17,6 @@ android {
         versionName = "0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        val localProperties = Properties().apply {
-            rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
-        }
-
-        val mapsApiKey = localProperties.getProperty("MAPS_API_KEY", "").trim()
-        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
-        buildConfigField("boolean", "MAPS_CONFIGURED", mapsApiKey.isNotEmpty().toString())
     }
 
     compileOptions {
@@ -33,7 +25,6 @@ android {
     }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 }
 
@@ -44,7 +35,6 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation(composeBom)
     // Google Maps SDK for Jetpack Compose
-    implementation("com.google.maps.android:maps-compose:6.12.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -64,6 +54,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }
 
 ksp {

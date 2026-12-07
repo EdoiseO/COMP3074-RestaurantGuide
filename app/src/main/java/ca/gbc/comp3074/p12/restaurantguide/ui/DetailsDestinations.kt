@@ -107,6 +107,11 @@ fun getDirectionsUri(restaurant: Restaurant): Uri = (
         Uri.encode("${restaurant.name}, ${restaurant.address}")
 ).toUri()
 
+fun getRestaurantMapUri(restaurant: Restaurant): Uri = (
+        "https://www.google.com/maps/search/?api=1&query=" +
+                Uri.encode("${restaurant.name}, ${restaurant.address}")
+        ).toUri()
+
 fun restaurantShareIntent(restaurant: Restaurant): Intent = Intent(Intent.ACTION_SEND).apply {
     type = "text/plain"
     putExtra(Intent.EXTRA_SUBJECT, restaurant.name)
