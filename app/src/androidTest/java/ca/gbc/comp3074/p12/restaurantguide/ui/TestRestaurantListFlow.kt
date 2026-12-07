@@ -16,7 +16,7 @@ fun TestRestaurantListFlow(initial: List<Restaurant> = DemoRestaurants.restauran
     val owner: RestaurantViewModel = viewModel(factory = viewModelFactory {
         initializer { RestaurantViewModel(FakeRestaurantStore(initial)) }
     })
-    RestaurantListFlow(owner)
+    RestaurantListFlow(owner, mapsConfigured = false)
 }
 
 class FakeRestaurantStore(initial: List<Restaurant> = emptyList()) : RestaurantStore {

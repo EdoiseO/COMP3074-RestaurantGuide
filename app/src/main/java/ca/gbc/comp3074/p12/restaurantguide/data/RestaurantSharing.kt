@@ -1,6 +1,6 @@
 package ca.gbc.comp3074.p12.restaurantguide.data
 
-/** The complete selected record, ready for an email draft; opening it never sends mail. */
+/** The complete selected record, ready for Android's share sheet. */
 fun restaurantShareBody(restaurant: Restaurant): String = buildString {
     appendLine(restaurant.name)
     appendLine()

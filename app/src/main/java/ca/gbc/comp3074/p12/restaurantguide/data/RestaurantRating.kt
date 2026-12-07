@@ -3,7 +3,7 @@ package ca.gbc.comp3074.p12.restaurantguide.data
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** The same fractional label is used in cards, Details, forms and email drafts. */
+/** The same fractional label is used in cards, Details, forms and shared text. */
 fun formatRating(rating: Float): String = String.format(Locale.ROOT, "%.1f", rating)
 
 /** Maps a finger's horizontal position across the stars to a half-step rating. */

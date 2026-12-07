@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import ca.gbc.comp3074.p12.restaurantguide.BuildConfig
 import ca.gbc.comp3074.p12.restaurantguide.R
 import ca.gbc.comp3074.p12.restaurantguide.data.AppDatabase
 import ca.gbc.comp3074.p12.restaurantguide.data.Restaurant
@@ -57,7 +58,7 @@ fun RestaurantListFlow() {
 }
 
 @Composable
-fun RestaurantListFlow(viewModel: RestaurantViewModel) {
+fun RestaurantListFlow(viewModel: RestaurantViewModel, mapsConfigured: Boolean = BuildConfig.MAPS_CONFIGURED) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val restaurants = state.restaurants
     var query by rememberSaveable { mutableStateOf("") }
@@ -108,7 +109,7 @@ fun RestaurantListFlow(viewModel: RestaurantViewModel) {
         }
     }
     BackHandler(enabled = route != "list") {
-        if (!state.saving) navigate(if (route in listOf("edit", "map", "email", "share")) "details" else "list")
+        if (!state.saving) navigate(if (route in listOf("edit", "map", "share")) "details" else "list")
     }
     val error = when (state.writeError) {
         RestaurantWriteError.FAILED -> stringResource(R.string.storage_write_failed)
@@ -120,7 +121,7 @@ fun RestaurantListFlow(viewModel: RestaurantViewModel) {
         StorageStatus(loading = state.loading, onRetry = viewModel::reload)
         return
     }
-    val missingRecord = route in listOf("details", "edit", "map", "email", "share") && selectedRestaurant == null
+    val missingRecord = route in listOf("details", "edit", "map", "share") && selectedRestaurant == null
     when {
         missingRecord -> {
             if (state.saving || state.completed != null) StorageStatus(loading = true, onRetry = {})
@@ -151,9 +152,9 @@ fun RestaurantListFlow(viewModel: RestaurantViewModel) {
             }, saving = state.saving, saveError = error)
         }
         "map" -> selectedRestaurant?.let {
-            RestaurantMapEntry(it, onBack = { navigate("details") })
+            RestaurantMapEntry(it, onBack = { navigate("details") }, mapsConfigured = mapsConfigured)
         }
-        "email", "share" -> selectedRestaurant?.let {
+        "share" -> selectedRestaurant?.let {
             RestaurantShareEntry(it, onBack = { navigate("details") })
         }
         "add" -> AddRestaurantEntry(

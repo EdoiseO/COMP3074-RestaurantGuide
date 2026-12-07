@@ -6,8 +6,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.location.Address
 import android.location.Geocoder
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.location.LocationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.CancellationException
@@ -50,6 +61,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -67,37 +80,98 @@ import ca.gbc.comp3074.p12.restaurantguide.BuildConfig
 import ca.gbc.comp3074.p12.restaurantguide.R
 import ca.gbc.comp3074.p12.restaurantguide.data.Restaurant
 
-/** The selected saved location, with a preview and an external directions handoff. */
-@Composable
-fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val selectedMap = restaurant.fullMapRes ?: restaurant.mapRes
-    var resolvedLocation by remember(restaurant.address) { mutableStateOf<LatLng?>(null) }
-    var lookupFinished by remember(restaurant.address) { mutableStateOf(false) }
-    var lookupAttempt by remember(restaurant.address) { mutableStateOf(0) }
-    LaunchedEffect(restaurant.address, lookupAttempt) {
-        lookupFinished = false
-        if (BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank()) {
-            resolvedLocation = runInterruptible(Dispatchers.IO) {
-                try {
-                    if (!Geocoder.isPresent()) null else {
-                        @Suppress("DEPRECATION")
-                        Geocoder(context).getFromLocationName(restaurant.address, 1)
-                            ?.firstOrNull()?.let { LatLng(it.latitude, it.longitude) }
-                    }
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+internal sealed interface AddressLookup {
+    data class Found(val position: LatLng) : AddressLookup
+    data object NoMatch : AddressLookup
+    data object Unavailable : AddressLookup
+}
+
+private suspend fun resolveMapAddress(context: Context, address: String): AddressLookup {
+    if (!Geocoder.isPresent()) return AddressLookup.Unavailable
+    val geocoder = Geocoder(context)
+    fun result(addresses: List<Address>): AddressLookup {
+        val match = addresses.firstOrNull { it.hasLatitude() && it.hasLongitude() }
+            ?: return AddressLookup.NoMatch
+        return AddressLookup.Found(LatLng(match.latitude, match.longitude))
+    }
+    return try {
+        if (Build.VERSION.SDK_INT >= 33) {
+            withTimeoutOrNull(8_000) {
+                suspendCancellableCoroutine { continuation ->
+                    geocoder.getFromLocationName(address, 1, object : Geocoder.GeocodeListener {
+                        override fun onGeocode(addresses: MutableList<Address>) {
+                            continuation.resume(result(addresses))
+                        }
+
+                        override fun onError(errorMessage: String?) {
+                            continuation.resume(AddressLookup.Unavailable)
+                        }
+                    })
+                }
+            } ?: AddressLookup.Unavailable
+        } else {
+            runInterruptible(Dispatchers.IO) {
+                @Suppress("DEPRECATION")
+                result(geocoder.getFromLocationName(address, 1).orEmpty())
             }
         }
-        lookupFinished = true
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (_: Exception) {
+        AddressLookup.Unavailable
     }
-    val location = resolvedLocation
-    var locationAllowed by remember { mutableStateOf(
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    ) }
-    var locationDenied by remember { mutableStateOf(false) }
+}
+
+/** The selected saved location, with a preview and an external directions handoff. */
+@Composable
+internal fun RestaurantMapEntry(
+    restaurant: Restaurant,
+    onBack: () -> Unit,
+    mapsConfigured: Boolean = BuildConfig.MAPS_CONFIGURED,
+    lookup: suspend (Context, String) -> AddressLookup = ::resolveMapAddress,
+) {
+    val context = LocalContext.current
+    val selectedMap = restaurant.fullMapRes ?: restaurant.mapRes
+    val address = restaurant.address.trim()
+    val canLookUpAddress = mapsConfigured && address.isNotEmpty()
+    var location by rememberSaveable(address) { mutableStateOf<LatLng?>(null) }
+    var lookupError by rememberSaveable(address) { mutableStateOf<Int?>(null) }
+    var lookupAttempt by rememberSaveable(address) { mutableStateOf(0) }
+    LaunchedEffect(address, lookupAttempt, canLookUpAddress) {
+        if (!canLookUpAddress || location != null || lookupError != null) return@LaunchedEffect
+        when (val result = lookup(context, address)) {
+            is AddressLookup.Found -> location = result.position
+            AddressLookup.NoMatch -> lookupError = R.string.map_lookup_not_found
+            AddressLookup.Unavailable -> lookupError = R.string.map_lookup_unavailable
+        }
+    }
+    val resolvedLocation = location
+    val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+    val locationManager = remember(context) { context.getSystemService(LocationManager::class.java) }
+    fun locationGranted() =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    fun locationEnabled() = locationManager?.let(LocationManagerCompat::isLocationEnabled) == true
+
+    var locationAllowed by remember { mutableStateOf(locationGranted()) }
+    var deviceLocationEnabled by remember { mutableStateOf(locationEnabled()) }
+    var locationDenied by rememberSaveable { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        locationAllowed = locationGranted()
+        deviceLocationEnabled = locationEnabled()
+        if (locationAllowed) locationDenied = false
+        onPauseOrDispose {}
+    }
     val requestLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         locationAllowed = granted
         locationDenied = !granted
+        deviceLocationEnabled = locationEnabled()
+    }
+    fun openSettings(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // Some devices do not expose a settings activity.
+        }
     }
     var directionsUnavailable by rememberSaveable(restaurant.id) { mutableStateOf(false) }
     BackHandler(onBack = onBack)
@@ -121,14 +195,15 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                 Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp)
                     .padding(top = 8.dp, bottom = 12.dp)
                     .clip(RoundedCornerShape(24.dp)).background(Color(0xFFF1F2EF))) {
-                    if (location != null) {
+                    if (resolvedLocation != null) {
                         val camera = rememberCameraPositionState {
-                            position = CameraPosition.fromLatLngZoom(location, 16f)
+                            position = CameraPosition.fromLatLngZoom(resolvedLocation, 16f)
                         }
                         GoogleMap(modifier = Modifier.fillMaxSize().testTag("full-map-live"), cameraPositionState = camera,
-                            properties = MapProperties(isMyLocationEnabled = locationAllowed),
-                            uiSettings = MapUiSettings(myLocationButtonEnabled = locationAllowed)) {
-                            Marker(state = rememberUpdatedMarkerState(position = location), title = restaurant.name)
+                            properties = MapProperties(isMyLocationEnabled = locationAllowed && deviceLocationEnabled),
+                            uiSettings = MapUiSettings(myLocationButtonEnabled = locationAllowed && deviceLocationEnabled)) {
+                            Marker(state = rememberUpdatedMarkerState(position = resolvedLocation), title = restaurant.name,
+                                snippet = stringResource(R.string.map_pin_approximate))
                         }
                     } else {
                         RestaurantMapPreview(
@@ -154,7 +229,7 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                             Text(restaurant.name, Modifier.testTag("map-name").semantics { heading() },
                                 fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
                                 color = Color(0xFF4F378A))
-                            if (selectedMap == null && location == null) {
+                            if (selectedMap == null && resolvedLocation == null) {
                                 Text(stringResource(R.string.details_map_illustrative_note),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -163,18 +238,34 @@ fun RestaurantMapEntry(restaurant: Restaurant, onBack: () -> Unit) {
                                 Modifier.testTag("map-address"), style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFF49454F))
                         }
-                        if (BuildConfig.MAPS_CONFIGURED && restaurant.address.isNotBlank() && location == null) {
-                            Text(stringResource(if (lookupFinished) R.string.map_lookup_unavailable else R.string.map_lookup_loading),
-                                Modifier.testTag("map-lookup-status"), style = MaterialTheme.typography.bodySmall)
-                            if (lookupFinished) TextButton(onClick = { lookupAttempt++ },
-                                modifier = Modifier.testTag("map-lookup-retry")) { Text(stringResource(R.string.map_lookup_retry)) }
+                        if (canLookUpAddress && resolvedLocation == null) {
+                            Text(stringResource(lookupError ?: R.string.map_lookup_loading),
+                                Modifier.testTag("map-lookup-status").semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodySmall)
+                            if (lookupError != null) TextButton(onClick = {
+                                lookupError = null
+                                lookupAttempt++
+                            }, modifier = Modifier.testTag("map-lookup-retry")) {
+                                Text(stringResource(R.string.map_lookup_retry))
+                            }
                         }
-                        if (location != null && !locationAllowed) {
-                            TextButton(onClick = { requestLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) {
+                        if (resolvedLocation != null && !locationAllowed) {
+                            TextButton(onClick = { requestLocation.launch(permission) }) {
                                 Text(stringResource(R.string.map_show_location))
                             }
-                            if (locationDenied) Text(stringResource(R.string.map_permission_denied),
-                                style = MaterialTheme.typography.bodySmall)
+                            if (locationDenied) {
+                                Text(stringResource(R.string.map_permission_denied), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = {
+                                    openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)))
+                                }) { Text(stringResource(R.string.map_open_app_settings)) }
+                            }
+                        }
+                        if (resolvedLocation != null && locationAllowed && !deviceLocationEnabled) {
+                            Text(stringResource(R.string.map_location_disabled), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
+                                Text(stringResource(R.string.map_open_location_settings))
+                            }
                         }
                         Button(onClick = {
                             try {
