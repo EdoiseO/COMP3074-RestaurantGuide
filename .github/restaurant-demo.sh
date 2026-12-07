@@ -22,7 +22,7 @@ result=0
 run_test RestaurantDemoCaptureTest qa-output/demo-test.txt || result=1
 finish_capture
 trap - EXIT
-ffprobe -v error -show_entries format=duration,size -of json qa-output/Restaurant-Guide-Android.mp4
+test -s qa-output/Restaurant-Guide-Android.mp4 || result=1
 run_test RestaurantMapLookupTest qa-output/map-lookup-test.txt || result=1
 run_test RestaurantMapFlowTest qa-output/map-flow-test.txt || result=1
 exit "$result"
