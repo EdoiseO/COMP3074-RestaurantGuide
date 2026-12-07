@@ -32,6 +32,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import ca.gbc.comp3074.p12.restaurantguide.data.DemoRestaurants
 import ca.gbc.comp3074.p12.restaurantguide.data.restaurantShareBody
 import ca.gbc.comp3074.p12.restaurantguide.ui.theme.RestaurantGuideTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -139,7 +140,8 @@ class RestaurantDetailsFlowTest {
         compose.onNodeWithText("850 Wilson Ave, North York, ON M3K 1E5").assertIsDisplayed()
         snapshot("la-unica-full-map")
         val record = DemoRestaurants.restaurants[2]
-        assertTrue(getDirectionsUri(record).getQueryParameter("destination")!!.contains(record.address))
+        val origin = LatLng(43.65, -79.38)
+        assertTrue(getDirectionsUri(record, origin).getQueryParameter("destination")!!.contains(record.address))
         compose.onNodeWithTag("map-back").performClick()
         compose.onNodeWithTag("details-share").performClick()
         compose.onNodeWithTag("share-preview").assertIsDisplayed()

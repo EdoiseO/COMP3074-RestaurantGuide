@@ -13,6 +13,7 @@ import android.location.Geocoder
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.provider.Settings
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -122,12 +123,40 @@ private suspend fun resolveMapAddress(context: Context, address: String): Addres
     }
 }
 
+private suspend fun findDirectionsOrigin(context: Context): LatLng? {
+    val manager = context.getSystemService(LocationManager::class.java) ?: return null
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        != PackageManager.PERMISSION_GRANTED
+    ) return null
+    return try {
+        val provider = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)
+        ) {
+            LocationManager.FUSED_PROVIDER
+        } else LocationManager.NETWORK_PROVIDER.takeIf(manager::isProviderEnabled) ?: return null
+        withTimeoutOrNull(8_000) {
+            suspendCancellableCoroutine { continuation ->
+                val cancellation = CancellationSignal()
+                continuation.invokeOnCancellation { cancellation.cancel() }
+                LocationManagerCompat.getCurrentLocation(
+                    manager, provider, cancellation, ContextCompat.getMainExecutor(context),
+                ) { fix -> continuation.resume(fix?.let { LatLng(it.latitude, it.longitude) }) }
+            }
+        }
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
 /** The selected saved location, with a preview and an external directions handoff. */
 @Composable
 internal fun RestaurantMapEntry(
     restaurant: Restaurant,
     onBack: () -> Unit,
     mapsConfigured: Boolean = BuildConfig.MAPS_CONFIGURED,
+    directionsOrigin: suspend (Context) -> LatLng? = ::findDirectionsOrigin,
     lookup: suspend (Context, String) -> AddressLookup = ::resolveMapAddress,
 ) {
     val context = LocalContext.current
@@ -155,6 +184,9 @@ internal fun RestaurantMapEntry(
     var locationAllowed by remember { mutableStateOf(locationGranted()) }
     var deviceLocationEnabled by remember { mutableStateOf(locationEnabled()) }
     var locationDenied by rememberSaveable { mutableStateOf(false) }
+    var requestingDirectionsPermission by rememberSaveable(restaurant.id) { mutableStateOf(false) }
+    var findingDirectionsOrigin by rememberSaveable(restaurant.id) { mutableStateOf(false) }
+    var directionsError by rememberSaveable(restaurant.id) { mutableStateOf<Int?>(null) }
     LifecycleResumeEffect(context) {
         locationAllowed = locationGranted()
         deviceLocationEnabled = locationEnabled()
@@ -165,6 +197,11 @@ internal fun RestaurantMapEntry(
         locationAllowed = granted
         locationDenied = !granted
         deviceLocationEnabled = locationEnabled()
+        if (requestingDirectionsPermission) {
+            requestingDirectionsPermission = false
+            if (granted) findingDirectionsOrigin = true
+            else directionsError = R.string.map_permission_denied
+        }
     }
     fun openSettings(intent: Intent) {
         try {
@@ -173,7 +210,22 @@ internal fun RestaurantMapEntry(
             // Some devices do not expose a settings activity.
         }
     }
-    var directionsUnavailable by rememberSaveable(restaurant.id) { mutableStateOf(false) }
+    LaunchedEffect(findingDirectionsOrigin, locationAllowed, address, restaurant.id) {
+        if (!findingDirectionsOrigin) return@LaunchedEffect
+        val origin = if (locationGranted() && locationEnabled()) directionsOrigin(context) else null
+        findingDirectionsOrigin = false
+        directionsError = when {
+            !locationGranted() -> R.string.map_permission_denied
+            !locationEnabled() -> R.string.map_location_disabled
+            origin == null -> R.string.map_current_location_unavailable
+            else -> try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, getDirectionsUri(restaurant, origin)))
+                null
+            } catch (_: ActivityNotFoundException) {
+                R.string.details_directions_unavailable_message
+            }
+        }
+    }
     BackHandler(onBack = onBack)
 
     Scaffold(containerColor = Color.White) { insets ->
@@ -268,30 +320,46 @@ internal fun RestaurantMapEntry(
                             }
                         }
                         Button(onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, getDirectionsUri(restaurant)))
-                            } catch (_: ActivityNotFoundException) {
-                                directionsUnavailable = true
+                            locationAllowed = locationGranted()
+                            deviceLocationEnabled = locationEnabled()
+                            if (locationAllowed) findingDirectionsOrigin = true
+                            else {
+                                requestingDirectionsPermission = true
+                                requestLocation.launch(permission)
                             }
-                        }, enabled = restaurant.address.isNotBlank(),
+                        }, enabled = address.isNotEmpty() && !findingDirectionsOrigin,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("get-directions"),
                             shape = RoundedCornerShape(24.dp)) {
                             Icon(painterResource(R.drawable.ic_map_pin), null, Modifier.size(20.dp))
-                            Text(stringResource(R.string.details_get_directions), Modifier.padding(start = 8.dp))
+                            val label = if (findingDirectionsOrigin) {
+                                R.string.map_finding_current_location
+                            } else R.string.details_get_directions
+                            Text(stringResource(label), Modifier.padding(start = 8.dp))
                         }
                     }
                 }
             }
         }
     }
-    if (directionsUnavailable) {
-        AlertDialog(onDismissRequest = { directionsUnavailable = false },
+    directionsError?.let { message ->
+        AlertDialog(onDismissRequest = { directionsError = null },
             shape = RoundedCornerShape(24.dp), containerColor = Color.White,
             title = { Text(stringResource(R.string.details_directions_unavailable_title),
                 fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.details_directions_unavailable_message)) },
-            confirmButton = { TextButton(onClick = { directionsUnavailable = false }) {
+            text = { Text(stringResource(message)) },
+            confirmButton = { TextButton(onClick = { directionsError = null }) {
                 Text(stringResource(R.string.details_got_it))
-            } })
+            } },
+            dismissButton = {
+                if (message == R.string.map_permission_denied) TextButton(onClick = {
+                    directionsError = null
+                    openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)))
+                }) { Text(stringResource(R.string.map_open_app_settings)) }
+                if (message == R.string.map_location_disabled) TextButton(onClick = {
+                    directionsError = null
+                    openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }) { Text(stringResource(R.string.map_open_location_settings)) }
+            })
     }
 }

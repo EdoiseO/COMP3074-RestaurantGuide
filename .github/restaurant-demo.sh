@@ -24,5 +24,6 @@ finish_capture
 trap - EXIT
 test -s qa-output/Restaurant-Guide-Android.mp4 || result=1
 run_test RestaurantMapLookupTest qa-output/map-lookup-test.txt || result=1
+run_test RestaurantMapPermissionTest qa-output/map-permission-test.txt || result=1
 run_test RestaurantMapFlowTest qa-output/map-flow-test.txt || result=1
 exit "$result"

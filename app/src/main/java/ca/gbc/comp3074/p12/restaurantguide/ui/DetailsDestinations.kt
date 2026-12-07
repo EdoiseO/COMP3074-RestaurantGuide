@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import ca.gbc.comp3074.p12.restaurantguide.R
 import ca.gbc.comp3074.p12.restaurantguide.data.Restaurant
 import ca.gbc.comp3074.p12.restaurantguide.data.restaurantShareBody
+import com.google.android.gms.maps.model.LatLng
 
 /** The same full form used for Add, prefilled from the selected record. */
 @Composable
@@ -102,10 +102,14 @@ fun RestaurantMapPreview(restaurant: Restaurant, modifier: Modifier = Modifier, 
     }
 }
 
-fun getDirectionsUri(restaurant: Restaurant): Uri = (
-    "https://www.google.com/maps/dir/?api=1&destination=" +
-        Uri.encode("${restaurant.name}, ${restaurant.address}")
-).toUri()
+internal fun getDirectionsUri(restaurant: Restaurant, origin: LatLng): Uri = Uri.Builder()
+    .scheme("https")
+    .authority("www.google.com")
+    .path("/maps/dir/")
+    .appendQueryParameter("api", "1")
+    .appendQueryParameter("origin", "${origin.latitude},${origin.longitude}")
+    .appendQueryParameter("destination", "${restaurant.name}, ${restaurant.address.trim()}")
+    .build()
 
 fun restaurantShareIntent(restaurant: Restaurant): Intent = Intent(Intent.ACTION_SEND).apply {
     type = "text/plain"

@@ -1,5 +1,6 @@
 package ca.gbc.comp3074.p12.restaurantguide.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
@@ -32,10 +33,13 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
 import ca.gbc.comp3074.p12.restaurantguide.data.DemoRestaurants
 import ca.gbc.comp3074.p12.restaurantguide.ui.theme.RestaurantGuideTheme
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +47,9 @@ import org.junit.Test
 /** Covers the static preview and captures URL handoffs without launching external apps. */
 class RestaurantMapFlowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val locationPermission: GrantPermissionRule =
+        GrantPermissionRule.grant(Manifest.permission.ACCESS_COARSE_LOCATION)
+    private val demoOrigin = LatLng(43.65, -79.38)
 
     @Test fun eachSelectedMapShowsItsSavedAddressAndBackReturnsToSameDetails() {
         compose.setContent { RestaurantGuideTheme { TestRestaurantListFlow() } }
@@ -144,7 +151,7 @@ class RestaurantMapFlowTest {
         val handler = RecordingDirectionsContext(compose.activity)
         compose.setContent {
             CompositionLocalProvider(LocalContext provides handler) {
-                RestaurantGuideTheme { RestaurantMapEntry(record, {}) }
+                RestaurantGuideTheme { RestaurantMapEntry(record, {}, directionsOrigin = { demoOrigin }) }
             }
         }
         compose.onNodeWithTag("full-map-preview").assertIsDisplayed().assert(
@@ -161,6 +168,7 @@ class RestaurantMapFlowTest {
             assertEquals("www.google.com", handler.attempted?.data?.host)
             assertEquals("/maps/dir/", handler.attempted?.data?.path)
             assertEquals("1", handler.attempted?.data?.getQueryParameter("api"))
+            assertEquals("43.65,-79.38", handler.attempted?.data?.getQueryParameter("origin"))
             assertEquals("${record.name}, ${record.address}",
                 handler.attempted?.data?.getQueryParameter("destination"))
         }
@@ -172,7 +180,7 @@ class RestaurantMapFlowTest {
         val handler = RecordingDirectionsContext(compose.activity, available = false)
         compose.setContent {
             CompositionLocalProvider(LocalContext provides handler) {
-                RestaurantGuideTheme { RestaurantMapEntry(record, {}) }
+                RestaurantGuideTheme { RestaurantMapEntry(record, {}, directionsOrigin = { demoOrigin }) }
             }
         }
         compose.onNodeWithTag("get-directions").performClick()
@@ -184,6 +192,22 @@ class RestaurantMapFlowTest {
         compose.onNodeWithTag("full-map-screen").assertIsDisplayed()
         compose.onNodeWithTag("map-address").assertTextEquals(record.address)
         compose.onNodeWithTag("get-directions").assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test fun missingCurrentLocationDoesNotOpenDirections() {
+        val record = DemoRestaurants.restaurants.first()
+        val handler = RecordingDirectionsContext(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides handler) {
+                RestaurantGuideTheme { RestaurantMapEntry(record, {}, directionsOrigin = { null }) }
+            }
+        }
+        compose.onNodeWithTag("get-directions").performClick()
+        compose.onNodeWithText("Your current location is unavailable. Check your device location settings and try again.")
+            .assertIsDisplayed()
+        compose.runOnIdle { assertNull(handler.attempted) }
+        compose.onNodeWithText("Got it").performClick()
+        compose.onNodeWithTag("get-directions").assertIsEnabled()
     }
 
     private fun openRestaurant(id: Int) {
