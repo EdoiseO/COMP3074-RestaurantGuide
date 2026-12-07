@@ -1,9 +1,11 @@
 package ca.gbc.comp3074.p12.restaurantguide.ui
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.pm.PackageManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -32,17 +34,40 @@ class RestaurantMapPermissionTest {
                 RestaurantMapEntry(record, {}, directionsOrigin = { error("Location was requested after denial") })
             }
         }
-        compose.onNodeWithTag("get-directions").performClick()
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        compose.waitUntil(5_000) {
-            val window = automation.rootInActiveWindow ?: return@waitUntil false
-            val controller = window.packageName ?: return@waitUntil false
-            window.findAccessibilityNodeInfosByViewId("$controller:id/permission_deny_button")
-                .firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        val serviceInfo = automation.serviceInfo
+        val originalFlags = serviceInfo.flags
+        serviceInfo.flags = originalFlags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = serviceInfo
+        try {
+            compose.onNodeWithTag("get-directions").performClick()
+            compose.waitUntil(10_000) {
+                automation.windows.any { window ->
+                    window.root?.let(::denyPermission) == true
+                }
+            }
+        } catch (failure: ComposeTimeoutException) {
+            val windows = automation.windows.mapNotNull { it.root?.packageName }.distinct()
+            throw AssertionError("Could not dismiss the Android permission dialog. Window packages: $windows", failure)
+        } finally {
+            serviceInfo.flags = originalFlags
+            automation.serviceInfo = serviceInfo
         }
         compose.onNodeWithText("Location permission was not granted.").assertIsDisplayed()
         compose.onNodeWithText("Got it").performClick()
         compose.onNodeWithTag("full-map-screen").assertIsDisplayed()
         compose.onNodeWithTag("get-directions").assertIsEnabled()
+    }
+
+    private fun denyPermission(root: AccessibilityNodeInfo): Boolean {
+        val controller = root.packageName ?: return false
+        if (!controller.endsWith("permissioncontroller")) return false
+        val button = root.findAccessibilityNodeInfosByViewId("$controller:id/permission_deny_button")
+            .firstOrNull() ?: root.findAccessibilityNodeInfosByText("allow")
+            .firstOrNull { it.text?.toString() in setOf("Don’t allow", "Don't allow", "Deny") }
+            ?: return false
+        val clickable = if (button.isClickable) button else button.parent
+        return clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
     }
 }
