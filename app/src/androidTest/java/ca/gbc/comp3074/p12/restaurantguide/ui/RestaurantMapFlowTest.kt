@@ -47,13 +47,18 @@ class RestaurantMapFlowTest {
     @Test fun eachSelectedMapShowsItsSavedAddressAndBackReturnsToSameDetails() {
         compose.setContent { RestaurantGuideTheme { TestRestaurantListFlow() } }
         DemoRestaurants.restaurants.forEach { record ->
+            val previewDescription = if (record.fullMapRes == null && record.mapRes == null) {
+                "Illustrative map preview for ${record.name}. Saved address: ${record.address}."
+            } else {
+                "Map preview for ${record.name}"
+            }
             openRestaurant(record.id)
             compose.onNodeWithTag("details-full-map").performClick()
             compose.onNodeWithTag("full-map-screen").assertIsDisplayed()
             compose.onNodeWithText("Full-Screen Map").assertIsDisplayed()
             compose.onNodeWithTag("full-map-preview").assertIsDisplayed().assert(
                 SemanticsMatcher.expectValue(
-                    SemanticsProperties.ContentDescription, listOf("Map preview for ${record.name}"),
+                    SemanticsProperties.ContentDescription, listOf(previewDescription),
                 ),
             )
             compose.onNodeWithTag("map-name").assertTextEquals(record.name)
